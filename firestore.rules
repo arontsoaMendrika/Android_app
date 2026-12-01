@@ -1,0 +1,20 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Seuls les deux administrateurs (liste blanche d'e-mails) peuvent lire et écrire.
+    // TODO : remplacer par vos deux vraies adresses e-mail (celles des comptes créés dans Authentication).
+    function estAdmin() {
+      return request.auth != null
+        && request.auth.token.email in [
+          'admin1@exemple.com',
+          'admin2@exemple.com'
+        ];
+    }
+
+    match /{document=**} {
+      allow read, write: if estAdmin();
+    }
+  }
+}

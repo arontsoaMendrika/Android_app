@@ -1,0 +1,9 @@
+/* Couleurs Lunelle : rose doré. Modifiables à volonté. */
+:root {
+  --ion-color-primary: #b76e79;
+  --ion-color-primary-rgb: 183, 110, 121;
+  --ion-color-primary-contrast: #ffffff;
+  --ion-color-primary-contrast-rgb: 255, 255, 255;
+  --ion-color-primary-shade: #a16168;
+  --ion-color-primary-tint: #be7d87;
+}
