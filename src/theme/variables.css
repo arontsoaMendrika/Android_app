@@ -7,3 +7,10 @@
   --ion-color-primary-shade: #a16168;
   --ion-color-primary-tint: #be7d87;
 }
+
+/* Grille de produits à 2 colonnes (style SHEIN) */
+.grille {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}

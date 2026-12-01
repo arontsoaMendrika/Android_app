@@ -3,17 +3,53 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Seuls les deux administrateurs (liste blanche d'e-mails) peuvent lire et écrire.
-    // TODO : remplacer par vos deux vraies adresses e-mail (celles des comptes créés dans Authentication).
-    function estAdmin() {
-      return request.auth != null
-        && request.auth.token.email in [
-          'admin1@exemple.com',
-          'admin2@exemple.com'
-        ];
+    function connecte() {
+      return request.auth != null;
     }
 
-    match /{document=**} {
+    // Administrateur = il existe un document admins/<e-mail en minuscules>.
+    // Ces documents se créent À LA MAIN dans la console Firebase (voir le guide, tâche 1.12).
+    function estAdmin() {
+      return connecte()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.token.email));
+    }
+
+    // Une personne peut seulement lire SON propre document admins (pour savoir si elle est admin).
+    // Personne ne peut écrire ici depuis l'application.
+    match /admins/{email} {
+      allow read: if connecte() && request.auth.token.email == email;
+      allow write: if false;
+    }
+
+    // Catalogue : visible par tout le monde (même sans compte), modifiable par les admins seulement.
+    match /produits/{id} {
+      allow read: if true;
+      allow write: if estAdmin();
+    }
+
+    // Prix d'achat : jamais visibles par les clientes.
+    match /couts/{id} {
+      allow read, write: if estAdmin();
+    }
+
+    // Profil et favoris : chaque personne gère le sien ; les admins peuvent le lire.
+    match /utilisateurs/{uid} {
+      allow read, write: if connecte() && request.auth.uid == uid;
+      allow read: if estAdmin();
+    }
+
+    // Commandes : une cliente crée les siennes (toujours "en_attente") et ne lit que les siennes.
+    // Seuls les admins peuvent les modifier (confirmer, changer le statut, annuler).
+    match /commandes/{id} {
+      allow create: if connecte()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.statut == 'en_attente'
+        && request.resource.data.paye == false;
+      allow read: if connecte() && (resource.data.userId == request.auth.uid || estAdmin());
+      allow update, delete: if estAdmin();
+    }
+
+    match /depenses/{id} {
       allow read, write: if estAdmin();
     }
   }

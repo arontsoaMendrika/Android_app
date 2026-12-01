@@ -1,6 +1,6 @@
 # Guide pas à pas : application Android Lunelle
 
-Projet en binôme · Ionic + Vue 3 + TypeScript + Firebase + Capacitor · durée visée : 2 semaines (30 nov → 13 déc 2026)
+Application de vente Android (clientes + administration) · Ionic + Vue 3 + TypeScript + Firebase + Capacitor · projet en binôme · durée visée : 2 semaines (30 nov → 13 déc 2026)
 
 ---
 
@@ -26,9 +26,28 @@ Les blocs de code se copient tels quels. Les valeurs entre `< >` sont à remplac
 ## 1. Vue d'ensemble
 
 ### 1.1 Ce qu'on construit
-Une application Android pour gérer la boutique Lunelle : **catalogue** des bijoux, **stock**, **commandes** (avec livraison), **dépenses** et **bilan** (bénéfice réel).
+Une **application Android de vente pour Lunelle**, dans l'esprit de SHEIN : les clientes parcourent les bijoux, ajoutent au panier, commandent et suivent leurs commandes. Une partie **administration**, **invisible pour les clientes**, permet à vous deux de gérer les produits, le stock, les commandes et le bilan.
 
-### 1.2 Architecture
+### 1.2 Fonctionnalités
+
+| Côté | Fonctionnalités |
+|---|---|
+| **Cliente (indispensable)** | Inscription / connexion · accueil (bannière, catégories, nouveautés) · boutique avec recherche, filtre et tri · fiche produit (photos, prix, stock) · panier · commande avec zone de livraison et paiement (à la livraison ou Mobile Money) · mes commandes avec leur statut |
+| **Cliente (conseillé)** | Favoris · bouton WhatsApp « poser une question » · profil avec adresse enregistrée |
+| **Administration** | Produits et stock (avec photos et prix d'achat) · commandes (confirmer, livraison, paiement, annulation) · dépenses et bilan (bénéfice réel) |
+| **Bonus si le temps le permet** | Prix barré / promotions · notifications · avis · codes promo |
+| **Hors périmètre** | Paiement par carte en ligne · suivi GPS du livreur · plusieurs langues · tailles de bagues |
+
+### 1.3 Deux rôles : cliente et administrateur
+
+- **Cliente** : tout compte créé depuis l'application. Elle voit la boutique, son panier, ses commandes et ses favoris. **Rien d'autre.**
+- **Administrateur** : un compte dont l'e-mail figure dans la collection Firestore `admins` (créée à la main dans la console par vous deux). Seul lui voit l'entrée « Administration » dans l'onglet Compte.
+
+**Comment on garantit que les clientes ne voient jamais l'admin (deux niveaux) :**
+1. **L'écran** : le menu « Administration » n'est affiché que si `auth.isAdmin`, et la garde du routeur refuse l'accès aux pages `/admin/...` aux autres.
+2. **La base de données (le plus important)** : les règles Firestore (`firestore.rules`) refusent côté serveur toute écriture de produits, toute lecture des prix d'achat, des dépenses ou des commandes des autres, même si quelqu'un contournait l'écran. Cacher un bouton ne protège rien tout seul : c'est la règle serveur qui protège.
+
+### 1.4 Architecture
 
 ```
 Téléphone Android
@@ -36,11 +55,22 @@ Téléphone Android
      ├─ Interface : Ionic + Vue 3 + TypeScript   (ce qu'on voit à l'écran)
      ├─ Capacitor                                 (emballe le site web en application Android)
      └─ Firebase SDK ──────────────► Firebase (cloud Google)
-                                       ├─ Authentication  (connexion e-mail / mot de passe)
-                                       └─ Firestore       (base de données)
+                                       ├─ Authentication  (comptes e-mail / mot de passe)
+                                       └─ Firestore       (base de données + règles de sécurité)
 ```
 
-### 1.3 Glossaire
+Collections Firestore :
+
+| Collection | Contenu | Qui lit | Qui écrit |
+|---|---|---|---|
+| `produits` | nom, prix de vente, stock, photos, description, actif | tout le monde | admins |
+| `couts` | prix d'achat (un document par produit, même id) | admins | admins |
+| `utilisateurs` | profil et favoris de chaque cliente | elle-même (et les admins) | elle-même |
+| `commandes` | commandes | la cliente (les siennes) et les admins | cliente : création ; admins : modifications |
+| `depenses` | sachets, boost... | admins | admins |
+| `admins` | un document par administrateur (id = son e-mail) | chacun lit le sien | personne (console seulement) |
+
+### 1.5 Glossaire
 
 | Mot | Explication simple |
 |---|---|
@@ -50,25 +80,34 @@ Téléphone Android
 | **Vite** | Outil qui lance le site en développement et le compile (`npm run dev`, `npm run build`). |
 | **Capacitor** | Met le site compilé (`dist/`) dans une application Android (dossier `android/`). |
 | **Firebase** | Services cloud de Google : pas besoin d'écrire un serveur. |
-| **Firestore** | Base de données NoSQL : des *collections* (`produits`) contenant des *documents* (un bijou). |
-| **Pinia** | Mémoire globale de l'app (ex : qui est connecté). |
+| **Firestore** | Base NoSQL : des *collections* (`produits`) contenant des *documents* (un bijou). |
+| **Règles Firestore** | Le « portier » de la base : elles décident qui peut lire ou écrire quoi. |
+| **Pinia** | Mémoire globale de l'app (qui est connecté, contenu du panier, liste des produits). |
 | **SDK Android** | Outils Android nécessaires pour fabriquer l'application. |
-| **Gradle** | Outil d'Android Studio qui compile l'application. Le premier lancement est long (téléchargements). |
+| **Gradle** | Outil d'Android Studio qui compile l'application. Le premier lancement est long. |
 | **APK** | Le fichier d'installation Android (`app-debug.apk`). |
 
-### 1.4 Le dossier de démarrage
+### 1.6 Décisions techniques importantes (à savoir expliquer au professeur)
 
-Il contient déjà :
-- la configuration (Vite, TypeScript, Capacitor, Firebase) ;
-- la **connexion** (page de login + garde qui bloque les pages si on n'est pas connecté) ;
-- la **navigation par onglets** (Catalogue, Commandes, Dépenses, Bilan) ;
-- les **modèles de données** (`src/models/index.ts`) ;
-- un premier service Firestore (`src/services/produits.ts`) ;
-- une page Catalogue de test avec un bouton « Ajouter un produit de test » pour vérifier que Firebase marche.
+1. **Le stock diminue à la confirmation, pas à la commande.** Une cliente n'a pas le droit de modifier les produits (sinon n'importe qui pourrait changer les prix). Sa commande arrive donc « en attente » ; quand vous la confirmez, une transaction vérifie et diminue le stock. (Faire autrement demanderait un serveur Firebase payant.)
+2. **Le prix d'achat est dans une collection à part (`couts`).** Les documents `produits` sont publics : y mettre le prix d'achat montrerait vos marges à tout le monde.
+3. **Les prix sont recopiés dans chaque ligne de commande**, et relus dans la base au moment de commander (pas depuis le panier) : le bilan des anciennes ventes ne change pas si vous modifiez un prix, et une cliente ne peut pas garder un ancien prix.
+4. **Paiement manuel.** Mobile Money : la cliente envoie l'argent et saisit la référence ; vous vérifiez et cochez « payé ». Un vrai paiement en ligne est hors délai.
+5. **Photos en base64 dans le document produit** (réduites à ~50 Ko), car Firebase Storage peut exiger un plan payant.
+6. **Le panier reste dans le téléphone** (`localStorage`), sans base de données.
 
-Les pages Commandes, Dépenses et Bilan sont des coquilles vides à remplir.
+### 1.7 Le dossier de démarrage
 
-> **Important :** ce dossier a été écrit à la main, sans pouvoir lancer `npm install` dans mon environnement. Il n'a donc pas été compilé. Si `npm run dev` affiche une erreur que vous n'arrivez pas à corriger en 20 minutes, utilisez le **plan B** (section 4, tâche 1.5).
+Il contient déjà (et **fonctionne de bout en bout une fois Firebase configuré**, à vérifier chez vous) :
+- la configuration (Vite, TypeScript, Capacitor, Firebase) et les **règles de sécurité** ;
+- **connexion et création de compte**, rôle administrateur, favoris, profil (`src/stores/auth.ts`, `LoginPage.vue`, `ComptePage.vue`) ;
+- **côté cliente** : accueil, boutique (recherche, filtre, tri), fiche produit, panier, **commande complète** (livraison, Mobile Money), mes commandes, favoris ;
+- **côté admin** : menu, **gestion des commandes complète** (confirmer avec décrément du stock et calcul du bénéfice, statuts, paiement, annulation avec remise du stock) ;
+- une page admin « produits » **de test** (liste + bouton « produit de test »).
+
+**Il reste à construire :** le formulaire de gestion des produits (phase 4), les dépenses et le bilan (phase 8), et à peaufiner l'interface (phases 5 et 9).
+
+> **Important :** ce dossier a été écrit à la main, sans pouvoir lancer `npm install` dans mon environnement. Il n'a donc **pas été compilé**. Si `npm run dev` affiche une erreur que vous n'arrivez pas à corriger en 20 minutes, utilisez le **plan B** (tâche 1.5).
 
 ---
 
@@ -76,29 +115,29 @@ Les pages Commandes, Dépenses et Bilan sont des coquilles vides à remplir.
 
 ### 2.1 Répartition
 
-| 🅰️ Personne A | 🅱️ Personne B |
+| 🅰️ Personne A : Firebase et administration | 🅱️ Personne B : Android et côté cliente |
 |---|---|
-| Projet Firebase, `.env`, règles Firestore | Android Studio, SDK, premier test sur téléphone |
-| **Catalogue** (liste, formulaire, photo) | **Commandes** (création, statuts, stock) |
-| **Stock** (alertes) | **Dépenses** |
-| Partage Facebook / WhatsApp (bonus) | **Bilan** |
+| Projet Firebase, `.env`, règles, comptes admin | Android Studio, SDK, premier test sur téléphone |
+| **Admin produits** (formulaire, photos, prix d'achat, stock) | **Accueil, boutique, fiche produit** (finitions) |
+| **Admin commandes** (tests, ajustements) | **Panier, commande, mes commandes, favoris** |
+| **Dépenses et bilan** | Icône, nom, APK final |
 
-Les deux : saisie des vrais produits, tests, README, préparation de la démo.
+Les deux : saisie des vrais produits, tests sur téléphones, README, préparation de la démo.
 
 ### 2.2 Règles Git (à respecter dès le début)
 
 ```bash
 git pull                              # toujours avant de commencer
-git checkout -b feature/catalogue     # une branche par fonctionnalité
+git checkout -b feature/admin-produits   # une branche par fonctionnalité
 # ... travail ...
 git add .
-git commit -m "Catalogue : formulaire d'ajout"
-git push -u origin feature/catalogue  # puis Pull Request sur GitHub, relue par l'autre
+git commit -m "Admin produits : formulaire d'ajout"
+git push -u origin feature/admin-produits  # puis Pull Request sur GitHub, relue par l'autre
 ```
 
 - Petits commits fréquents, messages clairs.
 - Ne jamais commiter `.env`.
-- Les deux ne modifient pas le même fichier en même temps. Fichiers partagés sensibles : `src/models/index.ts`, `src/router/index.ts`. Prévenez-vous avant de les changer.
+- Ne pas modifier le même fichier en même temps. Fichiers partagés sensibles : `src/models/index.ts`, `src/router/index.ts`, `firestore.rules`. Prévenez-vous avant de les changer.
 
 ---
 
@@ -108,15 +147,16 @@ On a perdu la journée 1 : l'objectif est de rattraper l'environnement dès aujo
 
 | Jour | Date | Objectif | Phase |
 |---|---|---|---|
-| J2 | mar 1 déc | Projet qui tourne dans le navigateur + Firebase connecté | 1 |
+| J2 | mar 1 déc | Projet qui tourne dans le navigateur, Firebase connecté, comptes admin créés | 1 |
 | J3 | mer 2 déc | **Application sur le téléphone** (jalon critique) | 2 |
-| J4 | jeu 3 déc | Connexion validée sur téléphone, comptes créés, catalogue : liste | 3-4 |
-| J5-J6 | ven 4 → sam 5 | Catalogue complet (formulaire, photo, recherche) | 4 |
-| J7 | dim 6 déc | Stock + alerte | 5 |
-| J8-J10 | lun 7 → mer 9 | Commandes | 6 |
-| J11-J12 | jeu 10 → ven 11 | Dépenses + Bilan | 7 |
-| J13 | sam 12 déc | Tests, vraies données, APK final | 8 |
-| J14 | dim 13 déc | Marge de sécurité, README, démo | 9 |
+| J4 | jeu 3 déc | Rôles et sécurité testés ; début admin produits | 3-4 |
+| J5-J6 | ven 4 → sam 5 | Admin produits complet (photos, prix d'achat, stock) ; saisie des vrais produits | 4 |
+| J5-J7 | ven 4 → dim 6 | Côté cliente : finitions accueil, boutique, fiche, panier, favoris | 5 |
+| J8-J9 | lun 7 → mar 8 | Commande cliente et mes commandes (tests de bout en bout) | 6 |
+| J9-J10 | mar 8 → mer 9 | Admin commandes (tests, ajustements) | 7 |
+| J11-J12 | jeu 10 → ven 11 | Dépenses et bilan | 8 |
+| J13 | sam 12 déc | Tests, vraies données, APK final | 9 |
+| J14 | dim 13 déc | Marge de sécurité, README, démo | 10 |
 
 **Règle d'or :** si une étape bloque plus de 30 minutes, notez le message d'erreur exact, passez à autre chose et demandez de l'aide. Une app qui marche de bout en bout vaut mieux qu'une app complète qui plante.
 
@@ -231,57 +271,67 @@ On a perdu la journée 1 : l'objectif est de rattraper l'environnement dès aujo
 
 ## Tâche 1.8 : Activer l'authentification 🅰️ (5 min)
 
-- **Quoi :** activer la connexion par e-mail et mot de passe, puis créer les deux comptes.
-- **Pourquoi :** seuls vous deux devez accéder aux données de la boutique.
+- **Quoi :** activer les comptes par e-mail et mot de passe.
+- **Pourquoi :** les clientes (et vous) créent leur compte directement dans l'application.
 - **Où :** console Firebase → **Build → Authentication**.
-- **Comment :**
-  1. **Commencer** → fournisseur **Adresse e-mail/Mot de passe** → Activer (laisser « lien par e-mail » désactivé) → Enregistrer.
-  2. Onglet **Users → Ajouter un utilisateur** : créer deux comptes (un pour chacun), avec des mots de passe d'au moins 6 caractères. Notez-les.
-- **Vérifier :** les deux e-mails apparaissent dans la liste.
-- **Pièges :** il n'y a volontairement **pas** de page d'inscription dans l'app : les comptes se créent ici.
+- **Comment :** **Commencer** → fournisseur **Adresse e-mail/Mot de passe** → Activer (laisser « lien par e-mail » désactivé) → Enregistrer.
+- **Vérifier :** le fournisseur est « Activé ». L'onglet **Users** est vide pour l'instant.
 
 ## Tâche 1.9 : Créer la base Firestore 🅰️ (5 min)
 
 - **Quoi :** créer la base de données.
 - **Où :** console Firebase → **Build → Firestore Database → Créer une base de données**.
-- **Comment :** édition **Standard** → emplacement le plus proche (ex : `eur3` ou une région Asie/Europe proche : **non modifiable ensuite**) → démarrer en **mode production** → Créer.
+- **Comment :** édition **Standard** → emplacement le plus proche (**non modifiable ensuite**) → démarrer en **mode production** → Créer.
 - **Vérifier :** l'onglet « Données » s'affiche (vide).
-- **Pièges :** en mode production, tout est refusé tant qu'on n'a pas écrit les règles (tâche suivante). C'est voulu.
+- **Pièges :** en mode production, tout est refusé tant qu'on n'a pas publié les règles (tâche suivante). C'est voulu.
 
-## Tâche 1.10 : Déployer les règles de sécurité 🅰️ (10 min)
+## Tâche 1.10 : Publier les règles de sécurité 🅰️ (10 min)
 
-- **Quoi :** n'autoriser que vos deux e-mails à lire/écrire.
-- **Pourquoi :** sans règles, n'importe qui connaissant l'identifiant du projet pourrait lire ou effacer vos données.
-- **Où :** fichier `firestore.rules` (à la racine du projet).
+- **Quoi :** publier le fichier `firestore.rules`.
+- **Pourquoi :** c'est ce qui empêche une cliente de modifier un produit, de voir vos prix d'achat ou les commandes des autres. **Sans ces règles, la séparation cliente / admin n'existe pas.**
+- **Où :** fichier `firestore.rules` à la racine (rien à modifier : les administrateurs sont déclarés dans la base, pas dans le fichier).
+- **Comment**, au choix :
+  - **Méthode console (la plus simple)** : Firestore → onglet **Règles** → coller tout le contenu du fichier → **Publier**.
+  - **Méthode terminal :**
+    ```bash
+    firebase login
+    firebase use --add        # choisir lunelle-app, alias : default
+    firebase deploy --only firestore:rules
+    ```
+- **Vérifier :** l'onglet Règles affiche la date de publication.
+- **Pièges :** à chaque modification de `firestore.rules`, il faut **republier** (le fichier seul ne change rien en ligne).
+
+## Tâche 1.11 : Créer vos deux comptes 👥 (5 min)
+
+- **Quoi :** chacun crée son compte depuis l'application, comme une cliente.
+- **Comment :** `npm run dev` → ouvrir l'application → onglet **Compte** → **Se connecter / Créer un compte** → « Créer un compte » → nom, téléphone, e-mail, mot de passe (6 caractères minimum).
+- **Vérifier :** dans la console Firebase → Authentication → Users, votre e-mail apparaît ; dans Firestore, la collection `utilisateurs` contient un document.
+- **Pièges :** « Missing or insufficient permissions » → les règles ne sont pas publiées (tâche 1.10). Notez vos e-mails **en minuscules**.
+
+## Tâche 1.12 : Déclarer les administrateurs 🅰️ (5 min)
+
+- **Quoi :** créer, à la main, la collection `admins` avec vos deux e-mails.
+- **Pourquoi :** c'est ce document qui donne le rôle administrateur. Il est impossible de le créer depuis l'application (les règles l'interdisent) : une cliente ne peut donc pas se promouvoir.
+- **Où :** console Firebase → Firestore Database → onglet Données.
 - **Comment :**
-  1. Dans `firestore.rules`, remplacer `admin1@exemple.com` et `admin2@exemple.com` par **vos deux vrais e-mails** (ceux de la tâche 1.8).
-  2. Déployer, au choix :
-     - **Méthode console (la plus simple)** : Firestore → onglet **Règles** → coller tout le contenu du fichier → **Publier**.
-     - **Méthode terminal :**
-       ```bash
-       firebase login
-       firebase use --add        # choisir lunelle-app, alias : default
-       firebase deploy --only firestore:rules
-       ```
-  3. Commit : `git add firestore.rules && git commit -m "Règles Firestore" && git push`.
-- **Vérifier :** voir la tâche 1.11.
-- **Pièges :** une faute de frappe dans l'e-mail = accès refusé (« Missing or insufficient permissions »).
+  1. **Démarrer une collection** → identifiant : `admins`.
+  2. Premier document : **ID du document = votre e-mail, en minuscules** (ex : `moi@gmail.com`). Ajouter un champ quelconque, par exemple `actif` (booléen) = `true`.
+  3. Répéter pour l'e-mail de votre binôme.
+- **Vérifier :** dans l'application, déconnectez-vous et reconnectez-vous : dans l'onglet Compte, une ligne **Administration** apparaît.
+- **Pièges :** une majuscule ou une faute dans l'ID du document, et le compte reste « cliente ».
 
-## Tâche 1.11 : Premier test de bout en bout (navigateur) 👥 (10 min)
+## Tâche 1.13 : Premier test de bout en bout, y compris la sécurité 👥 (15 min)
 
-- **Quoi :** se connecter et écrire un produit dans Firestore.
 - **Comment :**
-  1. `npm run dev`, ouvrir la page.
-  2. Se connecter avec un des comptes créés.
-  3. Dans l'onglet Catalogue, cliquer **Ajouter un produit de test**.
-  4. Contrôler dans la console Firebase → Firestore → collection `produits` : un document apparaît.
-- **Vérifier :** le produit s'affiche dans la liste sans recharger la page (temps réel) et existe dans la console.
-- **Pièges :**
-  - « Missing or insufficient permissions » → règles non publiées ou e-mail différent de celui du compte.
-  - « auth/invalid-credential » → mauvais mot de passe/e-mail.
-  - Après la vérification, vous pouvez supprimer le produit de test dans la console.
+  1. Connecté en administrateur : Compte → Administration → **Produits et stock** → **Ajouter un produit de test**.
+  2. Onglet **Accueil** : le produit apparaît (sans recharger : temps réel). Dans la console Firestore, vérifiez que `produits` et `couts` contiennent chacun un document de même identifiant.
+  3. **Test de sécurité :** créez un **troisième compte** (un faux compte cliente, avec une autre adresse e-mail). Connecté avec lui :
+     - l'entrée **Administration n'apparaît pas** dans l'onglet Compte ;
+     - taper l'adresse `/admin` dans le navigateur le renvoie à l'accueil.
+  4. Vous pouvez supprimer le produit de test dans la console (supprimez aussi son document `couts`).
+- **Vérifier :** les trois points ci-dessus. Si la cliente voit « Administration », c'est que son e-mail est dans `admins`.
 
-**✅ Fin de la phase 1 : le projet tourne dans le navigateur avec Firebase.** Commitez et poussez.
+**✅ Fin de la phase 1 : le projet tourne dans le navigateur avec Firebase, avec une partie cliente et une partie administration séparées.** Commitez et poussez.
 
 ---
 
@@ -344,7 +394,7 @@ On a perdu la journée 1 : l'objectif est de rattraper l'environnement dès aujo
     npm run studio          # ouvre le projet android/ dans Android Studio
     ```
     Attendre la fin du *Gradle sync* (barre en bas), choisir le téléphone dans la liste en haut, cliquer le bouton **▶ Run**.
-- **Vérifier :** la page de connexion Lunelle s'ouvre sur le téléphone. Se connecter, ajouter un produit de test. Vérifier qu'il apparaît aussi sur l'ordinateur (temps réel).
+- **Vérifier :** l'accueil Lunelle s'ouvre sur le téléphone. Se connecter avec votre compte (onglet Compte). Si vous avez ajouté un produit de test (tâche 1.13), il apparaît aussi sur le téléphone, en temps réel.
 - **Pièges :**
   - Le premier *Gradle sync* peut durer 10-20 minutes : il télécharge beaucoup de choses. C'est normal.
   - Erreur de version JDK/Gradle → Android Studio propose souvent un bouton « Update »/« Fix » : l'accepter.
@@ -376,79 +426,83 @@ Puis 🅰️ fait `git pull`. Pour **tester sur son téléphone**, 🅰️ n'a q
 
 ---
 
-# PHASE 3 : Connexion et navigation (J4)
+# PHASE 3 : Rôles et sécurité (J4) 👥
 
-Déjà fournies dans le dossier de démarrage. Il reste à **valider** et à comprendre le code.
+## Tâche 3.1 : Comprendre comment tout est protégé (30 min)
 
-## Tâche 3.1 : Comprendre et valider la connexion 👥 (30 min)
-
-- **Quoi :** relire `src/stores/auth.ts`, `src/router/index.ts`, `src/views/LoginPage.vue`.
-- **Pourquoi :** vous devez pouvoir expliquer au professeur comment la protection des pages fonctionne.
+- **Quoi :** relire `src/stores/auth.ts`, `src/router/index.ts` et `firestore.rules`.
+- **Pourquoi :** c'est la partie que le professeur voudra voir expliquée.
 - **Comment, ce que fait le code :**
-  1. Au démarrage (`main.ts`), on attend la réponse de Firebase (`auth.init()`) avant d'activer le routeur.
-  2. Le routeur contient une **garde** : sans utilisateur connecté, toute page redirige vers `/login`.
-  3. Après connexion, `router.replace('/')` renvoie vers le catalogue.
-  4. Firebase garde la session : on reste connecté à la réouverture de l'app.
-- **Vérifier (sur téléphone) :**
-  - bon mot de passe → arrive sur le catalogue ;
-  - mauvais mot de passe → message d'erreur en français ;
-  - fermer complètement l'app et la rouvrir → toujours connecté ;
-  - icône de déconnexion (en haut à droite) → retour à la page de connexion.
+  1. Au démarrage (`main.ts`), on attend la réponse de Firebase (`auth.init()`) : il dit qui est connecté **et** si son e-mail a un document dans `admins` (`isAdmin`).
+  2. La **garde du routeur** laisse tout le monde parcourir la boutique, mais demande un compte pour `/commande`, `/mes-commandes`, `/favoris`, et le rôle admin pour `/admin/...`.
+  3. Les **règles Firestore** font le vrai travail côté serveur : `produits` en lecture libre mais écriture admin ; `couts` et `depenses` réservés aux admins ; `commandes` lisibles par leur propriétaire ou un admin.
+- **Vérifier (questions auxquelles vous devez savoir répondre) :**
+  - Que se passe-t-il si une cliente tape `/admin` ? (la garde la renvoie à l'accueil)
+  - Et si elle contourne l'application et écrit directement dans la base ? (les règles refusent)
+  - Pourquoi le prix d'achat n'est-il pas dans `produits` ? (ce document est public)
 
-## Tâche 3.2 : Se répartir les branches 👥 (10 min)
+## Tâche 3.2 : Se répartir les branches (10 min)
 
 ```bash
-git checkout -b feature/catalogue        # 🅰️
-git checkout -b feature/commandes        # 🅱️
+git checkout -b feature/admin-produits   # 🅰️
+git checkout -b feature/client           # 🅱️
 ```
 
 ---
 
-# PHASE 4 : Catalogue (J5-J6) 🅰️
+# PHASE 4 : Administration des produits et du stock (J4-J6) 🅰️
 
-**Objectif :** tous vos bijoux dans l'app (liste, ajout, modification, suppression, photo, recherche, description à copier).
+**Objectif :** pouvoir ajouter, modifier, masquer et supprimer des produits avec photos, prix d'achat et stock, depuis le téléphone. **Sans cette phase, la boutique est vide.**
 
-## Tâche 4.1 : Fonctions de service complètes
+## Tâche 4.1 : Comprendre les services déjà fournis
 
-- **Où :** `src/services/produits.ts` (déjà prêt : `ecouterProduits`, `ajouterProduit`, `modifierProduit`, `supprimerProduit`).
-- **Pourquoi :** les pages ne parlent **jamais** directement à Firestore ; elles appellent ces fonctions. Ça garde le code lisible et facile à tester.
-- **Vérifier :** rien à ajouter pour l'instant.
+- **Où :** `src/services/produits.ts`.
+- **Ce qui existe :** `ajouterProduit(produit, prixAchat)` (crée le produit **et** son document `couts`), `modifierProduit(id, changes, prixAchat?)`, `supprimerProduit(id)` (supprime aussi le coût), `lirePrixAchat(id)`.
+- **Pourquoi :** les pages ne parlent jamais directement à Firestore ; elles appellent ces fonctions.
 
-## Tâche 4.2 : Liste du catalogue
+## Tâche 4.2 : Liste des produits côté admin
 
-- **Quoi :** transformer la page de test en vraie liste.
-- **Où :** `src/views/CataloguePage.vue`.
-- **Comment :**
-  1. Remplacer la ligne de texte par une carte (`ion-card`) ou un `ion-item` avec miniature : `<ion-thumbnail slot="start"><img :src="p.photo" /></ion-thumbnail>`.
-  2. Afficher : nom, catégorie, prix de vente, **stock** (voir phase 5).
-  3. Ajouter un **bouton flottant « + »** :
-     ```html
-     <ion-fab slot="fixed" vertical="bottom" horizontal="end">
-       <ion-fab-button @click="ouvrirFormulaire()"><ion-icon :icon="add" /></ion-fab-button>
-     </ion-fab>
-     ```
-     Importer `IonFab`, `IonFabButton`, `add` (depuis `ionicons/icons`).
-  4. **Retirer** le bouton « produit de test ».
-- **Vérifier :** les produits créés dans la console apparaissent dans la liste.
+- **Où :** `src/views/admin/AdminProduitsPage.vue` (aujourd'hui une page de test).
+- **Comment :** garder la liste (`produits.tous`, qui contient aussi les produits masqués), ajouter une miniature, un badge de stock (rouge si ≤ 2, gris « Rupture » si 0), un bouton flottant « + » :
+  ```html
+  <ion-fab slot="fixed" vertical="bottom" horizontal="end">
+    <ion-fab-button @click="ouvrirFormulaire()"><ion-icon :icon="add" /></ion-fab-button>
+  </ion-fab>
+  ```
+  Importer `IonFab`, `IonFabButton` et `add` (de `ionicons/icons`). **Retirer** ensuite le bouton « produit de test ».
+- **Vérifier :** les produits ajoutés dans la console apparaissent.
 
 ## Tâche 4.3 : Formulaire d'ajout et de modification
 
-- **Quoi :** une fenêtre (modal) avec les champs : nom, catégorie, prix d'achat, prix de vente, stock, description, photo.
-- **Pourquoi :** c'est le cœur de la saisie. Il sert à la fois pour créer (champs vides) et modifier (champs préremplis).
-- **Où :** nouveau fichier `src/components/ProduitForm.vue` (créer le dossier `components`).
+- **Où :** nouveau fichier `src/components/ProduitForm.vue`, ouvert dans un `IonModal`.
+- **Champs :** nom, catégorie (`CATEGORIES` du modèle), **prix d'achat**, prix de vente, prix barré (facultatif), stock, description, photos, case « visible dans la boutique » (`actif`).
 - **Comment :**
-  1. Utiliser `IonModal` + `IonInput`, `IonSelect`, `IonTextarea`. Pour les nombres : `<ion-input type="number" v-model.number="form.prixVente" />`.
-  2. Catégories du `IonSelect` : `bague`, `collier`, `boucles`, `bracelet`, `autre` (type `Categorie` du modèle).
-  3. **Validation avant enregistrement** : nom non vide, prix ≥ 0, stock entier ≥ 0, prix de vente ≥ prix d'achat (sinon avertir, sans bloquer).
-  4. Au clic sur « Enregistrer » : si `form.id` existe → `modifierProduit(id, …)`, sinon `ajouterProduit(…)`.
-  5. Afficher une erreur en rouge si l'enregistrement échoue (comme dans la page de test).
-- **Vérifier :** créer, modifier, recharger la page : les changements sont conservés.
-- **Pièges :** `v-model` sur un champ numérique renvoie du texte sans `.number` : on stockerait `"10000"` au lieu de `10000` et les calculs du bilan seraient faux.
+  1. Pour les nombres : `<ion-input type="number" v-model.number="f.prixVente" />`. Sans `.number`, on stocke `"10000"` (du texte) et les calculs du bilan sont faux.
+  2. En modification, charger le prix d'achat : `f.prixAchat = await lirePrixAchat(produit.id)`.
+  3. **Validation avant enregistrement** : nom non vide, prix ≥ 0, stock entier ≥ 0, prix de vente ≥ prix d'achat (sinon avertir sans bloquer).
+  4. Enregistrement. **Firestore refuse les valeurs `undefined`** : ne jamais envoyer un champ vide, l'ajouter seulement s'il existe :
+     ```ts
+     const donnees: Omit<Produit, 'id' | 'creeLe'> = {
+       nom: f.nom.trim(),
+       categorie: f.categorie,
+       description: f.description.trim(),
+       prixVente: f.prixVente,
+       stock: f.stock,
+       photos: f.photos,
+       actif: f.actif,
+       ...(f.prixBarre ? { prixBarre: f.prixBarre } : {}),
+     };
+     if (f.id) await modifierProduit(f.id, donnees, f.prixAchat);
+     else await ajouterProduit(donnees, f.prixAchat);
+     ```
+     Pour **retirer** un prix barré en modification, utiliser `deleteField()` de `firebase/firestore`.
+  5. Afficher en rouge l'erreur si l'enregistrement échoue.
+- **Vérifier :** créer, modifier, recharger : les changements sont conservés. Dans la console, le prix d'achat est dans `couts`, **pas** dans `produits`.
 
-## Tâche 4.4 : Photo du bijou (sans Firebase Storage)
+## Tâche 4.4 : Photos du bijou (sans Firebase Storage)
 
-- **Quoi :** choisir une photo, la **réduire**, et la stocker directement dans le document du produit.
-- **Pourquoi :** une photo de téléphone pèse plusieurs Mo, alors qu'un document Firestore est limité à 1 Mo. En la réduisant à 600 px (~50 Ko), elle tient dans le document, sans service payant.
+- **Quoi :** choisir jusqu'à 3 photos, les **réduire**, les stocker dans le champ `photos` du produit.
+- **Pourquoi :** une photo de téléphone pèse plusieurs Mo, alors qu'un document Firestore est limité à 1 Mo. Réduite à 600 px (~50 Ko), elle y tient, sans service payant.
 - **Où :** nouveau fichier `src/services/image.ts`.
 - **Comment :**
   ```ts
@@ -465,196 +519,179 @@ git checkout -b feature/commandes        # 🅱️
   ```
   Dans le formulaire :
   ```html
-  <input type="file" accept="image/*" @change="choisirPhoto" />
-  <img v-if="form.photo" :src="form.photo" style="max-width:100%" />
+  <input type="file" accept="image/*" multiple @change="choisirPhotos" />
   ```
   ```ts
-  async function choisirPhoto(e: Event) {
-    const file = (e.target as HTMLInputElement).files?.[0];
-    if (file) form.photo = await compresserImage(file);
+  async function choisirPhotos(e: Event) {
+    const fichiers = Array.from((e.target as HTMLInputElement).files ?? []);
+    for (const file of fichiers) {
+      if (f.photos.length >= 3) break;
+      f.photos.push(await compresserImage(file));
+    }
   }
   ```
-- **Vérifier :** sur téléphone, le sélecteur propose appareil photo ou galerie ; la miniature apparaît dans la liste ; le document dans la console Firebase pèse bien moins de 1 Mo.
-- **Pièges :** ne chargez pas de grosses photos dans la liste complète sans les réduire : l'app deviendrait lente. 600 px et qualité 0,7 suffisent.
+  Ajouter un bouton pour retirer une photo (`f.photos.splice(i, 1)`).
+- **Vérifier :** sur téléphone, le sélecteur propose appareil photo ou galerie ; le document dans la console pèse bien moins de 1 Mo.
+- **Pièges :** ne chargez jamais de grandes photos dans la liste sans les réduire : l'application deviendrait lente. 600 px et qualité 0,7 suffisent.
 
-## Tâche 4.5 : Recherche et filtre par catégorie
+## Tâche 4.5 : Ajuster le stock et masquer un produit
 
-- **Quoi :** barre de recherche et boutons par catégorie.
-- **Comment :** `IonSearchbar` lié à `recherche`, `IonSegment` pour la catégorie, puis une propriété calculée :
+- **Comment :** boutons **+** et **−** dans la liste :
   ```ts
-  const filtres = computed(() =>
-    produits.value.filter(p =>
-      p.nom.toLowerCase().includes(recherche.value.toLowerCase()) &&
-      (categorie.value === 'toutes' || p.categorie === categorie.value)));
+  import { doc, increment, updateDoc } from 'firebase/firestore';
+  updateDoc(doc(db, 'produits', id), { stock: increment(-1) });
   ```
-  La boucle `v-for` parcourt `filtres` au lieu de `produits`. Le filtrage se fait dans le téléphone : pas besoin d'index Firestore.
-- **Vérifier :** taper « bague » ne montre que les bagues.
+  `increment` évite les erreurs si deux personnes modifient en même temps. Bloquer en dessous de 0. Un interrupteur « visible » modifie `actif`.
+- **Pourquoi `actif` :** pour retirer un produit de la boutique sans le supprimer (il reste dans l'historique des commandes).
 
 ## Tâche 4.6 : Suppression avec confirmation
 
-- **Comment :** `alertController` d'Ionic (« Supprimer ce produit ? ») puis `supprimerProduit(id)`. Glisser un `IonItemSliding` avec une option « Supprimer » est pratique sur mobile.
-- **Pourquoi la confirmation :** une suppression est définitive.
+- **Comment :** `alertController` d'Ionic (« Supprimer ce produit ? ») puis `supprimerProduit(id)`. Préférer **masquer** (`actif = false`) : supprimer est définitif.
 
-## Tâche 4.7 : Bouton « Copier la description »
+## Tâche 4.7 : Saisie des vrais produits 👥
 
-- **Quoi :** copier le texte de vente d'un bijou pour le coller dans Facebook ou Messenger.
-- **Comment, au plus simple :**
-  ```ts
-  await navigator.clipboard.writeText(`${p.nom}\n${p.description}\nPrix : ${p.prixVente} Ar`);
-  ```
-  Puis un `toastController` « Copié ». Si le presse-papiers est refusé dans le WebView, installer `@capacitor/clipboard`.
-- **Pourquoi :** vos descriptions étaient dans l'app Notes ; elles vivent maintenant avec les produits.
-
-## Tâche 4.8 : Saisie des vrais produits 👥
-
-- **Quoi :** entrer vos 21+ modèles (bagues, boucles d'oreilles, bracelets, colliers) avec prix d'achat, prix de vente, stock et photo.
+- **Quoi :** entrer vos modèles (bagues, boucles d'oreilles, bracelets, colliers) avec prix d'achat, prix de vente, stock, photos et description.
 - **Pourquoi :** une démo avec de vraies données est bien plus convaincante, et le bilan n'a de sens qu'avec les vrais prix d'achat.
-- **Comment :** à deux, chacun saisit une catégorie. Récupérer les prix et descriptions depuis vos notes.
-- **Pièges :** utiliser un seul format pour les noms (« Bague étoile de mer »), pour éviter les doublons.
+- **Comment :** à deux, chacun saisit une catégorie, à partir de vos notes. Un seul format pour les noms (« Bague étoile de mer »).
 
-## Tâche 4.9 : Commit et Pull Request 🅰️
-
+## Tâche 4.8 : Commit et Pull Request 🅰️
 ```bash
-git add . && git commit -m "Catalogue : liste, formulaire, photo, recherche" && git push -u origin feature/catalogue
+git add . && git commit -m "Admin produits : liste, formulaire, photos, stock" && git push -u origin feature/admin-produits
 ```
-Créer la Pull Request sur GitHub ; 🅱️ la relit et la fusionne dans `main`. Puis tout le monde fait `git checkout main && git pull`.
+Pull Request sur GitHub, relue et fusionnée par 🅱️. Puis `git checkout main && git pull` pour tout le monde.
 
 ---
 
-# PHASE 5 : Stock (J7) 🅰️
+# PHASE 5 : Côté cliente, boutique et panier (J4-J7) 🅱️
 
-**Principe :** le stock est un champ `stock` dans chaque produit. Il est **diminué automatiquement** par les commandes (phase 6) et modifiable à la main (réapprovisionnement).
+La plupart des écrans existent déjà dans le dossier de démarrage. Votre travail : **les tester, les comprendre, les améliorer**.
 
-## Tâche 5.1 : Afficher et ajuster le stock
+## Tâche 5.1 : Comprendre le flux de données
 
-- **Comment :**
-  - Dans la liste : un badge `Stock : 3`, en **rouge** si `stock <= 2`, en **gris barré « Rupture »** si `0` :
-    ```html
-    <ion-badge :color="p.stock === 0 ? 'medium' : p.stock <= 2 ? 'danger' : 'success'">
-      {{ p.stock === 0 ? 'Rupture' : p.stock }}
-    </ion-badge>
-    ```
-  - Boutons **+** et **−** à côté du stock : `modifierProduit(p.id!, { stock: p.stock + 1 })`. Bloquer en dessous de 0.
-  - Utiliser `increment` de Firestore pour éviter les erreurs si deux personnes modifient en même temps :
-    ```ts
-    import { increment } from 'firebase/firestore';
-    updateDoc(doc(db, 'produits', id), { stock: increment(-1) });
-    ```
-- **Pourquoi :** vos stocks sont petits (1 à 3 pièces par modèle) : savoir d'un coup d'œil ce qui est en rupture évite de promettre un bijou qu'on n'a plus.
+- **Où :** `src/stores/produits.ts`, `src/stores/panier.ts`, `src/components/ProduitCard.vue`.
+- **Comment, ce que fait le code :**
+  - `produits.ts` écoute la collection `produits` **une seule fois** pour toute l'application (temps réel). Toutes les pages lisent ce store (`visibles` exclut les produits masqués).
+  - `panier.ts` garde le panier dans le téléphone (`localStorage`) : il survit à la fermeture de l'app. Il limite la quantité au stock.
+  - `ProduitCard.vue` est la carte réutilisée partout (accueil, boutique, favoris) : photo, nom, prix, cœur, « Épuisé ».
+- **Vérifier :** ajouter un produit côté admin : il apparaît tout de suite dans l'accueil.
 
-## Tâche 5.2 : Alerte de stock faible
+## Tâche 5.2 : Accueil
 
-- **Comment :** en haut du catalogue, une ligne « ⚠️ 4 produits en stock faible » (nombre de produits avec `stock <= 2`), cliquable pour filtrer.
-- **Vérifier :** descendre un produit à 1 → le compteur change.
-- **Pour aller plus loin (V2) :** notifications push. Hors délai.
+- **Où :** `src/views/AccueilPage.vue`.
+- **À faire :**
+  1. Remplacer la bannière par une vraie (image ou promotion) : une `div` avec `background-image` ou un composant `ion-img`.
+  2. Trier les nouveautés par date de création : `[...visibles].sort((a, b) => millis(b.creeLe) - millis(a.creeLe))` (fonction `millis` de `src/utils/format.ts`).
+  3. Facultatif : une section « Promotions » avec les produits ayant un `prixBarre`.
+- **Vérifier :** les catégories mènent à la boutique avec le bon filtre.
+
+## Tâche 5.3 : Boutique (recherche, filtre, tri)
+
+- **Où :** `src/views/BoutiquePage.vue` (déjà fonctionnel).
+- **À vérifier :** recherche sur le nom et la description, filtre par catégorie, tri par prix, message « Aucun produit trouvé ».
+- **Pourquoi le filtrage se fait dans l'application :** votre catalogue est petit ; pas besoin d'index Firestore.
+
+## Tâche 5.4 : Fiche produit
+
+- **Où :** `src/views/ProduitPage.vue`.
+- **À vérifier :** photos et miniatures, message « Plus que 2 ! » (stock ≤ 3), « Épuisé », quantité limitée au stock, ajout au panier avec message de confirmation.
+- **Bouton WhatsApp :** modifier `src/config/lunelle.ts` avec le **vrai numéro de Lunelle** (format international sans `+`, ex : `261340000000`). Si le lien ne s'ouvre pas dans l'application Android, installer `@capacitor/browser` (`Browser.open({ url })`).
+
+## Tâche 5.5 : Panier
+
+- **Où :** `src/views/PanierPage.vue`.
+- **À vérifier :** + / −, supprimer une ligne, total, panier conservé après fermeture de l'app, pastille rouge sur l'onglet.
+- **Pièges :** le panier garde les photos (base64) : tant qu'il y a quelques articles, c'est sans souci.
+
+## Tâche 5.6 : Favoris
+
+- **Où :** le cœur de `ProduitCard.vue`, `src/stores/auth.ts` (`basculerFavori`) et `FavorisPage.vue`.
+- **À vérifier :** sans compte, le cœur renvoie vers la connexion puis revient ; avec un compte, le favori reste après reconnexion.
+
+## Tâche 5.7 : Commit et Pull Request 🅱️
+Branche `feature/client`, comme en 4.8.
 
 ---
 
-# PHASE 6 : Commandes (J8-J10) 🅱️
+# PHASE 6 : Passer une commande (J8-J9) 🅱️
 
-**Objectif :** enregistrer une vente complète (client, articles, livraison) et mettre le stock à jour automatiquement.
+## Tâche 6.1 : Comprendre le parcours d'une commande
 
-## Tâche 6.1 : Service des commandes
+- **Où :** `src/views/CommandePage.vue` et `passerCommande` dans `src/services/commandes.ts`.
+- **Ce qui se passe :**
+  1. La cliente (connectée) remplit nom, téléphone, adresse, **zone de livraison** (4 000 Ar en ville, 5 000 Ar en périphérie) et **mode de paiement**.
+  2. Mobile Money : l'application affiche les numéros (à renseigner dans `src/config/lunelle.ts`) et demande la **référence de la transaction**.
+  3. `passerCommande` **relit chaque produit dans la base** : refuse si le produit est masqué ou si le stock est insuffisant, et utilise le **prix actuel** de la base (pas celui du panier).
+  4. La commande est enregistrée **« en attente »**. Le stock **ne bouge pas encore** (voir 1.6).
+- **Pourquoi ce choix :** une cliente n'a pas le droit de modifier le stock ; c'est vous, en confirmant, qui le diminuez.
 
-- **Où :** nouveau fichier `src/services/commandes.ts`.
-- **Pourquoi une transaction :** créer la commande **et** diminuer le stock doivent réussir **ensemble** ou échouer **ensemble**. Sinon on pourrait vendre un produit qu'on n'a plus, ou perdre du stock sans commande.
-- **Comment :**
-  ```ts
-  import {
-    collection, doc, onSnapshot, orderBy, query, runTransaction, serverTimestamp, updateDoc,
-  } from 'firebase/firestore';
-  import { db } from '@/firebase/config';
-  import { FRAIS_LIVRAISON, type Commande, type StatutCommande } from '@/models';
+## Tâche 6.2 : Tester le parcours complet
 
-  export function ecouterCommandes(onChange: (c: Commande[]) => void) {
-    const q = query(collection(db, 'commandes'), orderBy('date', 'desc'));
-    return onSnapshot(q, snap =>
-      onChange(snap.docs.map(d => ({ id: d.id, ...d.data() }) as Commande)));
-  }
-
-  type NouvelleCommande = Pick<Commande, 'client' | 'lignes' | 'zoneLivraison'>;
-
-  export async function creerCommande(cmd: NouvelleCommande) {
-    await runTransaction(db, async (tx) => {
-      // 1. Lire tous les produits concernés (toutes les lectures AVANT les écritures)
-      const refs = cmd.lignes.map(l => doc(db, 'produits', l.produitId));
-      const snaps = await Promise.all(refs.map(r => tx.get(r)));
-
-      // 2. Vérifier le stock
-      snaps.forEach((s, i) => {
-        const stock = (s.data()?.stock ?? 0) as number;
-        if (stock < cmd.lignes[i].quantite) {
-          throw new Error(`Stock insuffisant pour « ${cmd.lignes[i].nom} » (reste ${stock})`);
-        }
-      });
-
-      // 3. Diminuer le stock
-      snaps.forEach((s, i) => {
-        tx.update(refs[i], { stock: (s.data()!.stock as number) - cmd.lignes[i].quantite });
-      });
-
-      // 4. Enregistrer la commande
-      const total = cmd.lignes.reduce((t, l) => t + l.prixUnitaire * l.quantite, 0);
-      const benefice = cmd.lignes.reduce((t, l) => t + (l.prixUnitaire - l.prixAchat) * l.quantite, 0);
-      tx.set(doc(collection(db, 'commandes')), {
-        ...cmd,
-        fraisLivraison: FRAIS_LIVRAISON[cmd.zoneLivraison],
-        statut: 'a_livrer',
-        total,
-        benefice,
-        date: serverTimestamp(),
-      });
-    });
-  }
-
-  export function changerStatut(id: string, statut: StatutCommande) {
-    return updateDoc(doc(db, 'commandes', id), { statut });
-  }
-  ```
-- **Vérifier :** voir 6.4.
+- **Scénario :** avec un compte cliente : ajouter 2 articles au panier → Commander → Mobile Money avec une fausse référence → Confirmer. Le panier se vide et « Mes commandes » affiche la commande « En attente ».
+- **Vérifier :** dans la console Firestore, le document `commandes` contient `userId`, `lignes`, `total`, `totalAPayer`, `statut: en_attente`, `paye: false`.
 - **Pièges :**
-  - Dans une transaction, **toutes les lectures doivent précéder les écritures**.
-  - Une transaction **demande internet** : hors connexion, elle échoue. Afficher le message d'erreur à l'utilisateur.
-  - Si le même produit apparaît deux fois dans `lignes`, le calcul du stock est faux : **fusionnez les lignes** identiques (augmentez la quantité) dans le formulaire.
+  - « Missing or insufficient permissions » à la création : le `userId` doit être celui du compte connecté, `statut` doit valoir `en_attente` et `paye` doit valoir `false` (c'est ce que les règles exigent).
+  - Sans internet, l'envoi reste « en cours » : prévenir la cliente (message ou délai d'attente).
 
-## Tâche 6.2 : Liste des commandes
+## Tâche 6.3 : Mes commandes
 
-- **Comment :** `CommandesPage.vue` écoute `ecouterCommandes`. Pour chaque commande : nom du client, total, statut (badge coloré), date. Filtre par statut avec un `IonSegment` (À livrer / Livrées / Payées).
-- **Pourquoi :** votre besoin principal est de savoir **quoi livrer aujourd'hui** et **qui n'a pas encore payé**.
+- **Où :** `src/views/MesCommandesPage.vue`.
+- **À vérifier :** chaque cliente ne voit **que** ses commandes (testez avec deux comptes), avec statut coloré, détail des articles, livraison, paiement.
+- **Pourquoi pas de bouton « annuler » :** seules les règles admin autorisent la modification d'une commande. La cliente vous contacte sur WhatsApp.
 
-## Tâche 6.3 : Formulaire de nouvelle commande
-
-- **Comment :**
-  1. Champs client : nom, téléphone, adresse.
-  2. **Sélection des articles** : liste de produits **avec stock > 0** ; on choisit le produit et la quantité. Pour chaque ligne, copier **au moment de la sélection** :
-     ```ts
-     { produitId: p.id!, nom: p.nom, quantite: 1, prixUnitaire: p.prixVente, prixAchat: p.prixAchat }
-     ```
-  3. **Zone de livraison** : `ville` (4 000 Ar) ou `peripherie` (5 000 Ar), via `IonSegment`.
-  4. **Récapitulatif en direct** : total articles, frais de livraison, **total à payer par le client** = total + livraison.
-  5. Bouton « Enregistrer » → `creerCommande(...)`, message d'erreur en rouge si le stock est insuffisant.
-- **Pourquoi copier les prix dans la ligne :** si vous changez un prix demain, le bilan des anciennes ventes ne doit pas bouger.
-- **Note métier :** le livreur garde les frais de livraison et vous reverse le prix hors livraison ; le **bénéfice** ne compte donc pas la livraison (c'est déjà le cas dans `creerCommande`).
-
-## Tâche 6.4 : Changement de statut
-
-- **Comment :** sur chaque commande, des boutons « Marquer livrée » → `livre`, « Marquer payée » → `paye`. Le statut `annule` est possible ; **optionnel** : remettre le stock en place (`increment(+quantite)` pour chaque ligne).
-- **Vérifier (scénario de test complet) :**
-  1. Produit « Bague test » avec stock 3.
-  2. Créer une commande de 2 pièces → stock passe à **1**.
-  3. Essayer d'en commander 2 de plus → message « Stock insuffisant ».
-  4. Passer la commande à « livrée » puis « payée ».
-
-## Tâche 6.5 : Commit et Pull Request 🅱️
-Comme en 4.9, branche `feature/commandes`.
+## Tâche 6.4 : Améliorations possibles
+- Un récapitulatif après envoi (numéro de commande, message de remerciement).
+- Un lien WhatsApp pré-rempli pour envoyer la preuve de paiement.
 
 ---
 
-# PHASE 7 : Dépenses et Bilan (J11-J12)
+# PHASE 7 : Administration des commandes (J9-J10) 🅰️
 
-## Tâche 7.1 : Dépenses 🅱️ (ou 🅰️ selon l'avancement)
+## Tâche 7.1 : Comprendre le cycle de vie d'une commande
 
-- **Où :** `src/services/depenses.ts` et `DepensesPage.vue`.
+| Statut | Signification | Qui le déclenche |
+|---|---|---|
+| `en_attente` | La cliente vient de commander | Automatique |
+| `confirmee` | Vous acceptez : **le stock diminue**, le **bénéfice est calculé** | Bouton « Confirmer » |
+| `en_livraison` | Le livreur a le colis | Bouton « En livraison » |
+| `livree` | La cliente a reçu son bijou | Bouton « Livrée » |
+| `annulee` | Annulée ; si le stock était réservé, il est **remis** | Bouton « Annuler » |
+
+Le paiement est suivi à part (`paye`, case « Marquer payé »).
+
+## Tâche 7.2 : Comprendre la confirmation (transaction)
+
+- **Où :** `confirmerCommande` dans `src/services/commandes.ts`.
+- **Pourquoi une transaction :** confirmer une commande **et** diminuer le stock doivent réussir **ensemble** ou échouer **ensemble**. Sinon on pourrait vendre un produit qu'on n'a plus.
+- **Ce que fait la fonction :**
+  1. relit la commande (refuse si elle n'est plus « en attente ») ;
+  2. relit chaque produit et chaque prix d'achat (`couts`) ;
+  3. refuse si le stock est insuffisant ;
+  4. diminue le stock, calcule le bénéfice (somme de `(prixUnitaire − prixAchat) × quantité`), passe le statut à `confirmee`.
+- **Pièges :** dans une transaction, **toutes les lectures viennent avant les écritures**. Une transaction **demande internet**.
+
+## Tâche 7.3 : Tester
+
+- **Scénario complet :**
+  1. Produit « Bague test » : stock 3, prix d'achat 3 000, prix de vente 10 000.
+  2. Une cliente commande 2 pièces (état « en attente », stock toujours 3).
+  3. Admin → Commandes → **Confirmer** : le stock passe à **1**, le bénéfice affiché est **14 000 Ar** ((10 000 − 3 000) × 2).
+  4. Une autre cliente commande 2 pièces : sa commande est créée, mais **Confirmer** affiche « Stock insuffisant ».
+  5. **Annuler** la première commande : le stock remonte à **3**.
+  6. « En livraison » → « Livrée » → « Marquer payé ».
+- **Vérifier :** chaque étape correspond au tableau ci-dessus.
+
+## Tâche 7.4 : Améliorations possibles
+- Un bouton « Appeler » / « WhatsApp » vers le client depuis la carte de commande.
+- Une pastille sur l'entrée « Commandes » du menu admin avec le nombre de commandes en attente.
+
+---
+
+# PHASE 8 : Dépenses et bilan (J11-J12) 🅰️
+
+## Tâche 8.1 : Dépenses
+
+- **Où :** nouveau fichier `src/services/depenses.ts`, et `src/views/admin/AdminBilanPage.vue`.
+- **Pourquoi :** sachets et boost de la page sont vos dépenses réelles ; sans elles, le « bénéfice » serait trop optimiste.
 - **Comment :**
   ```ts
   import { addDoc, collection, deleteDoc, doc, onSnapshot, orderBy, query, serverTimestamp } from 'firebase/firestore';
@@ -669,19 +706,16 @@ Comme en 4.9, branche `feature/commandes`.
     addDoc(collection(db, 'depenses'), { ...d, date: serverTimestamp() });
   export const supprimerDepense = (id: string) => deleteDoc(doc(db, 'depenses', id));
   ```
-  Formulaire : type (sachets / boost / autre), montant, note. Liste avec total.
-- **Pourquoi :** sachets et boost de la page sont vos dépenses réelles ; sans elles, le « bénéfice » serait trop optimiste.
-- **Pièges :** `type="number"` + `v-model.number` pour le montant.
+  Formulaire : type (sachets / boost / autre), montant (`type="number"` avec `v-model.number`), note facultative. Liste avec total.
 
-## Tâche 7.2 : Calcul du bilan mensuel
+## Tâche 8.2 : Calcul du bilan mensuel
 
-- **Quoi :** pour un mois choisi : chiffre d'affaires, bénéfice brut, dépenses, **bénéfice net**.
-- **Définitions (à garder, expliquez-les au prof) :**
-  - **Chiffre d'affaires** = somme des `total` des commandes **livrées ou payées** du mois (hors livraison).
-  - **Bénéfice brut** = somme des `benefice` de ces commandes.
+- **Définitions (à expliquer au professeur) :**
+  - **Chiffre d'affaires** = somme des `total` des commandes **livrées** du mois (hors frais de livraison, que le livreur garde).
+  - **Bénéfice brut** = somme des `benefice` de ces commandes (calculé à la confirmation).
   - **Dépenses** = somme des `montant` du mois.
   - **Bénéfice net** = bénéfice brut − dépenses.
-- **Où :** `src/services/bilan.ts` (calcul) et `BilanPage.vue` (affichage).
+- **Où :** `src/services/bilan.ts`.
 - **Comment :**
   ```ts
   import { collection, getDocs, query, Timestamp, where } from 'firebase/firestore';
@@ -697,12 +731,11 @@ Comme en 4.9, branche `feature/commandes`.
       getDocs(query(collection(db, 'depenses'), where('date', '>=', debut), where('date', '<', fin))),
     ]);
 
-    const commandes = cs.docs.map(d => d.data() as Commande)
-      .filter(c => c.statut === 'livre' || c.statut === 'paye');
+    const commandes = cs.docs.map(d => d.data() as Commande).filter(c => c.statut === 'livree');
     const depenses = ds.docs.map(d => d.data() as Depense);
 
     const chiffreAffaires = commandes.reduce((t, c) => t + c.total, 0);
-    const beneficeBrut = commandes.reduce((t, c) => t + c.benefice, 0);
+    const beneficeBrut = commandes.reduce((t, c) => t + (c.benefice ?? 0), 0);
     const totalDepenses = depenses.reduce((t, d) => t + d.montant, 0);
 
     // Meilleurs produits
@@ -722,91 +755,106 @@ Comme en 4.9, branche `feature/commandes`.
     };
   }
   ```
-- **Pourquoi `where` sur un seul champ :** les requêtes avec un intervalle sur **un seul champ** n'ont pas besoin d'index à créer. On filtre le statut dans le code.
-- **Vérifier :** faire à la main un exemple : 2 commandes (10 000 Ar vendus, 4 000 Ar d'achat) et 3 000 Ar de sachets → CA 20 000, brut 12 000, net 9 000. Comparer avec l'écran.
+- **Pourquoi `where` sur un seul champ :** une plage sur **un seul champ** n'a pas besoin d'index à créer. Le statut est filtré dans le code.
+- **Vérifier à la main :** 2 commandes livrées (20 000 Ar vendus, 6 000 Ar d'achat) et 3 000 Ar de sachets → CA 20 000, brut 14 000, net 11 000. Comparer avec l'écran.
 
-## Tâche 7.3 : Écran du bilan
+## Tâche 8.3 : Écran du bilan
 
-- **Comment :** un sélecteur de mois (`IonSelect` ou `IonDatetime` en mode mois/année), puis 4 cartes (Chiffre d'affaires, Bénéfice brut, Dépenses, **Bénéfice net**) et la liste « Top produits ». Les montants s'affichent avec séparateur : `n.toLocaleString('fr-FR') + ' Ar'`.
-- **Graphique (facultatif)** : barres simples en CSS (une `div` dont la largeur vaut le pourcentage de la valeur maximale). Pas besoin de bibliothèque.
-- **Pièges :** mois à **zéro** (0 = janvier) ; une commande du 30 nov à 23 h 30 peut dépendre du fuseau, c'est normal.
+- **Comment :** un sélecteur de mois (`IonSelect` ou `IonDatetime` en mode mois/année), 4 cartes (Chiffre d'affaires, Bénéfice brut, Dépenses, **Bénéfice net**) et la liste « Top produits ». Montants : `formatAr(n)` de `src/utils/format.ts`.
+- **Graphique (facultatif) :** barres simples en CSS (une `div` dont la largeur est le pourcentage de la valeur maximale). Pas besoin de bibliothèque.
+- **Pièges :** mois à **zéro** (0 = janvier).
 
 ---
 
-# PHASE 8 : Finitions et tests (J13)
+# PHASE 9 : Finitions et tests (J13)
 
-## Tâche 8.1 : Liste de contrôle fonctionnelle 👥 (2 h)
+## Tâche 9.1 : Liste de contrôle fonctionnelle 👥 (2 h)
 
-Cocher ensemble, **sur un vrai téléphone** :
+Cocher ensemble, **sur de vrais téléphones**, avec un compte cliente puis un compte administrateur :
 
-- [ ] Connexion / déconnexion / session conservée
-- [ ] Ajouter, modifier, supprimer un produit, avec photo
-- [ ] Recherche et filtre par catégorie
-- [ ] Stock : +/−, rupture, alerte
-- [ ] Commande : création, stock diminué, refus si insuffisant
-- [ ] Statuts : à livrer → livrée → payée
-- [ ] Dépenses : ajout, total
-- [ ] Bilan : chiffres vérifiés à la main
+**Cliente**
+- [ ] Création de compte, connexion, déconnexion, session conservée
+- [ ] Accueil, catégories, recherche, filtre, tri
+- [ ] Fiche produit : photos, stock faible, épuisé, ajout au panier
+- [ ] Panier : quantités, suppression, total, conservé après fermeture
+- [ ] Favoris
+- [ ] Commande (à la livraison et Mobile Money), frais de livraison corrects, panier vidé
+- [ ] « Mes commandes » : seulement les siennes, statut à jour
+
+**Administration**
+- [ ] Ajout / modification / masquage d'un produit avec photos et prix d'achat
+- [ ] Confirmer une commande : stock diminué, bénéfice calculé
+- [ ] Refus de confirmation si stock insuffisant
+- [ ] Annulation : stock remis
+- [ ] Dépenses, bilan vérifié à la main
+
+**Sécurité**
+- [ ] Un compte cliente ne voit **pas** « Administration » et `/admin` le renvoie à l'accueil
+- [ ] Un compte cliente ne voit pas les commandes d'une autre cliente
+- [ ] Les prix d'achat sont absents des documents `produits`
+
+**Divers**
 - [ ] Mode avion : l'app s'ouvre et affiche les produits déjà chargés
-- [ ] Pas de texte en anglais ou de « TODO » visible
+- [ ] Aucun texte en anglais ni « TODO » visible
 
-## Tâche 8.2 : Nom et icône de l'application 👥 (20 min)
+## Tâche 9.2 : Nom et icône de l'application 👥 (20 min)
 
 - **Nom :** dans `capacitor.config.ts`, `appName: 'Lunelle'`, puis `npx cap sync android`.
-- **Icône :** dans Android Studio → clic droit sur `app/res` → **New → Image Asset** → choisir votre logo. Sinon, installer `@capacitor/assets` pour la générer à partir d'un fichier `assets/icon-only.png` (1024×1024).
+- **Icône :** dans Android Studio → clic droit sur `app/res` → **New → Image Asset** → choisir votre logo. Sinon, `@capacitor/assets` génère les icônes à partir d'un fichier `assets/icon-only.png` (1024×1024).
 
-## Tâche 8.3 : Corriger les bugs relevés
+## Tâche 9.3 : Corriger les bugs relevés
+Par ordre d'importance : un bug qui bloque une commande passe avant un décalage de couleur.
 
-Les réparer par ordre d'importance : un bug qui bloque une commande passe avant un décalage de couleur.
-
-## Tâche 8.4 : Générer l'APK final 🅱️
+## Tâche 9.4 : Générer l'APK final 🅱️
 
 ```bash
 npm run build
 npx cap sync android
 ```
-Puis Android Studio : **Build → Build App Bundle(s) / APK(s) → Build APK(s)**. Renommer le fichier `Lunelle.apk`. Tester **l'installation de cet APK** sur un téléphone qui n'a jamais eu l'app.
+Puis Android Studio : **Build → Build App Bundle(s) / APK(s) → Build APK(s)**. Renommer le fichier `Lunelle.apk`. Tester **l'installation de cet APK** sur un téléphone qui n'a jamais eu l'application.
 
 ---
 
-# PHASE 9 : Livraison au professeur (J14)
+# PHASE 10 : Livraison au professeur (J14)
 
-## Tâche 9.1 : Préparer la remise
+## Tâche 10.1 : Préparer la remise
 
-- **L'APK** (`Lunelle.apk`), envoyé via Drive ou WhatsApp. Joindre une **courte note d'installation** : « Autoriser l'installation depuis des sources inconnues ».
-- **Un compte de démonstration** (e-mail + mot de passe) pour que le professeur puisse se connecter. **Ajoutez son e-mail** dans la liste de `firestore.rules` (ou donnez l'accès à un compte de test **dont l'e-mail est autorisé**) et republiez les règles. Sans cela, il verra une page vide.
-- **Le dépôt Git** à jour, avec un README.
+- **L'APK** (`Lunelle.apk`), via Drive ou WhatsApp, avec une note : « Autoriser l'installation depuis des sources inconnues ».
+- **Le professeur pourra tester côté cliente** en créant un compte lui-même.
+- **Pour lui montrer l'administration**, créez un **compte de démonstration** (e-mail + mot de passe à lui donner) et ajoutez son e-mail dans la collection `admins` (tâche 1.12). Retirez ce document après la démonstration.
+- **Le dépôt Git** à jour, avec le README.
 - **Demander au professeur** s'il veut l'APK « debug » (suffisant en général) ou un APK signé « release ».
 
-## Tâche 9.2 : Scénario de démonstration (5 min)
+## Tâche 10.2 : Scénario de démonstration (7 min)
 
-1. Connexion.
-2. Catalogue : recherche, une fiche avec photo, copier la description.
-3. Créer une commande → montrer que le stock baisse.
-4. Passer la commande en « livrée » puis « payée ».
-5. Ajouter une dépense (sachets).
-6. Bilan : montrer le bénéfice net et expliquer le calcul.
-7. Dire ce que vous feriez ensuite (V2 : sticker du colis, compte livreur, notifications).
+1. Créer un compte cliente, parcourir la boutique (recherche, catégorie), ouvrir une fiche, mettre en favori.
+2. Ajouter au panier, commander (zone, Mobile Money), voir « En attente » dans « Mes commandes ».
+3. Changer de compte : **administrateur**. Montrer que le menu « Administration » **n'existe pas** pour la cliente.
+4. Commandes : confirmer (le stock baisse), « En livraison », « Livrée », « Payé ».
+5. Retour côté cliente : le statut a changé en temps réel.
+6. Bilan : bénéfice net et explication du calcul.
+7. Dire ce que vous feriez ensuite (notifications, paiement en ligne, tailles, avis).
 
-## Tâche 9.3 : Ce qu'il faut savoir expliquer
+## Tâche 10.3 : Ce qu'il faut savoir expliquer
+- Pourquoi deux rôles, et comment les règles Firestore protègent la partie admin (pas seulement l'écran).
+- Pourquoi le stock diminue à la confirmation.
+- Pourquoi les prix d'achat sont dans une collection à part.
+- Pourquoi on recopie les prix dans chaque ligne de commande.
 - Pourquoi Firebase plutôt qu'un serveur à écrire.
-- Pourquoi une transaction pour les commandes.
-- Pourquoi on copie les prix dans chaque ligne de commande.
-- Comment les règles Firestore protègent les données.
 - Pourquoi Capacitor : un seul code web, une application Android.
 
 ---
 
-# BONUS : Partage Facebook / WhatsApp
+# BONUS
 
-- **Quoi :** bouton « Partager » sur un produit ou un « pack » (plusieurs produits).
-- **Comment :** installer `npm install @capacitor/share`, puis :
+- **Partage d'un produit :** `npm install @capacitor/share`, puis :
   ```ts
   import { Share } from '@capacitor/share';
-  await Share.share({ title: p.nom, text: `${p.nom}\n${p.description}\nPrix : ${p.prixVente} Ar` });
+  await Share.share({ title: p.nom, text: p.nom + ' - ' + formatAr(p.prixVente) });
   ```
-  Puis `npm run build && npx cap sync android`. Pour joindre l'image, il faut l'enregistrer en fichier : à garder pour la V2.
-- **Pourquoi bonus :** pratique mais pas nécessaire pour la démonstration.
+  puis `npm run build && npx cap sync android`.
+- **Promotions :** renseigner `prixBarre` dans le formulaire admin ; l'application affiche déjà l'ancien prix barré.
+- **Notifications :** hors délai (nécessite des fonctions serveur Firebase payantes).
 
 ---
 
@@ -829,6 +877,11 @@ Puis Android Studio : **Build → Build App Bundle(s) / APK(s) → Build APK(s)*
 | Conflit Git | Même fichier modifié à deux | Ouvrir le fichier, garder les deux versions utiles, supprimer les marques `<<<<<<<`, `git add`, `git commit` |
 | Photos trop lourdes | Image non réduite | Utiliser `compresserImage` (tâche 4.4) |
 | La transaction de commande échoue | Pas d'internet | Reconnecter ; les transactions ne marchent pas hors ligne |
+| La cliente voit « Administration » | Son e-mail est dans `admins` | Supprimer son document dans `admins` (console), se reconnecter |
+| Vous n'êtes pas reconnu administrateur | ID du document `admins` différent de l'e-mail du compte | L'ID doit être l'e-mail **en minuscules**, exactement |
+| « Missing or insufficient permissions » à la commande | Règles non publiées, ou champs de la commande non conformes | Republier `firestore.rules` ; vérifier `userId`, `statut: en_attente`, `paye: false` |
+| « Unsupported field value: undefined » | Un champ vide envoyé à Firestore | Ne pas envoyer le champ (voir tâche 4.3) |
+| La confirmation d'une commande échoue | Stock insuffisant, commande déjà traitée, ou pas d'internet | Lire le message affiché en rouge sur la carte de la commande |
 
 ---
 

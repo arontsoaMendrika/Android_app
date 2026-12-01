@@ -5,6 +5,7 @@ import { IonicVue } from '@ionic/vue';
 import App from './App.vue';
 import router from './router';
 import { useAuthStore } from '@/stores/auth';
+import { useProduitsStore } from '@/stores/produits';
 
 /* CSS de base d'Ionic (obligatoire) */
 import '@ionic/vue/css/core.css';
@@ -27,9 +28,12 @@ async function demarrer() {
   const pinia = createPinia();
   const app = createApp(App).use(IonicVue).use(pinia);
 
-  // On attend que Firebase dise si quelqu'un est déjà connecté
-  // AVANT d'activer le routeur, sinon on est renvoyé à tort vers /login.
+  // On attend que Firebase dise si quelqu'un est déjà connecté (et son rôle)
+  // AVANT d'activer le routeur, sinon la garde de navigation se tromperait.
   await useAuthStore(pinia).init();
+
+  // Le catalogue est chargé une seule fois, en temps réel, pour toute l'application.
+  useProduitsStore(pinia).demarrer();
 
   app.use(router);
   await router.isReady();

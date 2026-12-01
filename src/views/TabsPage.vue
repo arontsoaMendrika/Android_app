@@ -3,21 +3,22 @@
     <ion-tabs>
       <ion-router-outlet />
       <ion-tab-bar slot="bottom">
-        <ion-tab-button tab="catalogue" href="/tabs/catalogue">
-          <ion-icon aria-hidden="true" :icon="diamondOutline" />
-          <ion-label>Catalogue</ion-label>
+        <ion-tab-button tab="accueil" href="/tabs/accueil">
+          <ion-icon aria-hidden="true" :icon="homeOutline" />
+          <ion-label>Accueil</ion-label>
         </ion-tab-button>
-        <ion-tab-button tab="commandes" href="/tabs/commandes">
+        <ion-tab-button tab="boutique" href="/tabs/boutique">
+          <ion-icon aria-hidden="true" :icon="searchOutline" />
+          <ion-label>Boutique</ion-label>
+        </ion-tab-button>
+        <ion-tab-button tab="panier" href="/tabs/panier">
           <ion-icon aria-hidden="true" :icon="cartOutline" />
-          <ion-label>Commandes</ion-label>
+          <ion-label>Panier</ion-label>
+          <ion-badge v-if="panier.nbArticles" color="danger">{{ panier.nbArticles }}</ion-badge>
         </ion-tab-button>
-        <ion-tab-button tab="depenses" href="/tabs/depenses">
-          <ion-icon aria-hidden="true" :icon="walletOutline" />
-          <ion-label>Dépenses</ion-label>
-        </ion-tab-button>
-        <ion-tab-button tab="bilan" href="/tabs/bilan">
-          <ion-icon aria-hidden="true" :icon="statsChartOutline" />
-          <ion-label>Bilan</ion-label>
+        <ion-tab-button tab="compte" href="/tabs/compte">
+          <ion-icon aria-hidden="true" :icon="personOutline" />
+          <ion-label>Compte</ion-label>
         </ion-tab-button>
       </ion-tab-bar>
     </ion-tabs>
@@ -25,6 +26,9 @@
 </template>
 
 <script setup lang="ts">
-import { IonTabBar, IonTabButton, IonTabs, IonLabel, IonIcon, IonPage, IonRouterOutlet } from '@ionic/vue';
-import { diamondOutline, cartOutline, walletOutline, statsChartOutline } from 'ionicons/icons';
+import { IonBadge, IonIcon, IonLabel, IonPage, IonRouterOutlet, IonTabBar, IonTabButton, IonTabs } from '@ionic/vue';
+import { cartOutline, homeOutline, personOutline, searchOutline } from 'ionicons/icons';
+import { usePanierStore } from '@/stores/panier';
+
+const panier = usePanierStore();
 </script>
