@@ -73,11 +73,13 @@ import {
   IonBackButton, IonButton, IonButtons, IonContent, IonHeader, IonInput, IonItem, IonLabel, IonPage,
   IonRadio, IonRadioGroup, IonSegment, IonSegmentButton, IonText, IonTextarea, IonTitle, IonToolbar, alertController,
 } from '@ionic/vue';
+import type { AlertButton } from '@ionic/vue';
 import { useAuthStore } from '@/stores/auth';
 import { usePanierStore } from '@/stores/panier';
 import { passerCommande } from '@/services/commandes';
 import { MOBILE_MONEY } from '@/config/lunelle';
-import { formatAr } from '@/utils/format';
+import { ouvrirWhatsapp } from '@/utils/lien';
+import { formatAr, refCommande } from '@/utils/format';
 import { FRAIS_LIVRAISON, type ModePaiement, type ZoneLivraison } from '@/models';
 
 const router = useRouter();
@@ -109,8 +111,11 @@ async function confirmer() {
   if (!auth.user) return;
 
   enCours.value = true;
+  // Le montant est figé avant de vider le panier : le récapitulatif en a besoin.
+  const montant = totalAPayer.value;
+  const paiementMomo = mode.value === 'mobile_money';
   try {
-    await passerCommande({
+    const id = await passerCommande({
       userId: auth.user.uid,
       client: { nom: nom.value.trim(), telephone: telephone.value.trim(), adresse: adresse.value.trim() },
       lignes: panier.lignes,
@@ -120,18 +125,48 @@ async function confirmer() {
     });
     await auth.sauverProfil({ nom: nom.value.trim(), telephone: telephone.value.trim(), adresse: adresse.value.trim() });
     panier.vider();
-    const a = await alertController.create({
-      header: 'Commande envoyée',
-      message: 'Merci ! Lunelle va confirmer votre commande très bientôt.',
-      buttons: ['OK'],
-    });
-    await a.present();
+    await recapitulatif(id, montant, paiementMomo);
     router.replace('/mes-commandes');
   } catch (e: any) {
     erreur.value = e?.message ?? "Impossible d'envoyer la commande.";
   } finally {
     enCours.value = false;
   }
+}
+
+/**
+ * Tâche 6.4 : récapitulatif après l'envoi (numéro de commande + remerciement),
+ * et, pour un paiement Mobile Money, un lien WhatsApp déjà rempli pour envoyer
+ * la preuve de paiement.
+ *
+ * On attend `onDidDismiss()` et non `present()` : `present()` est résolu dès que
+ * la fenêtre est affichée, ce qui changeait de page sous les yeux de la cliente.
+ */
+async function recapitulatif(id: string, montant: number, momo: boolean): Promise<void> {
+  const numero = refCommande(id);
+  const message = momo
+    ? `Merci ! Votre commande n° ${numero} (${formatAr(montant)}) est enregistrée. `
+      + 'Lunelle vérifie votre paiement Mobile Money, puis la confirme.'
+    : `Merci ! Votre commande n° ${numero} (${formatAr(montant)}) est enregistrée. `
+      + 'Lunelle va la confirmer très bientôt.';
+
+  const boutons: AlertButton[] = [];
+  if (momo) {
+    boutons.push({
+      text: 'Envoyer la preuve',
+      handler: () => {
+        ouvrirWhatsapp(
+          `Bonjour Lunelle, voici la preuve de paiement de ma commande n° ${numero} `
+          + `(${formatAr(montant)}), référence ${refPaiement.value.trim()}.`,
+        );
+      },
+    });
+  }
+  boutons.push({ text: 'OK', role: 'cancel' });
+
+  const a = await alertController.create({ header: 'Commande envoyée', message, buttons: boutons });
+  await a.present();
+  await a.onDidDismiss();
 }
 </script>
 
