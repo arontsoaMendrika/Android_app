@@ -13,7 +13,7 @@
 
       <ion-card v-for="c in commandes" :key="c.id">
         <ion-card-header>
-          <ion-card-subtitle>{{ formatDate(c.date) }}</ion-card-subtitle>
+          <ion-card-subtitle>N° {{ refCommande(c.id) }} · {{ formatDate(c.date) }}</ion-card-subtitle>
           <ion-card-title>
             {{ formatAr(c.totalAPayer) }}
             <ion-badge :color="COULEUR_STATUT[c.statut]">{{ LIBELLE_STATUT[c.statut] }}</ion-badge>
@@ -26,10 +26,19 @@
             Paiement : {{ c.modePaiement === 'livraison' ? 'à la livraison' : 'Mobile Money' }}
             · {{ c.paye ? 'payé' : 'non payé' }}
           </p>
+          <p v-if="c.refPaiement">Référence du paiement : {{ c.refPaiement }}</p>
+
+          <!-- Une cliente ne peut pas modifier sa commande (règles Firestore) : elle écrit à Lunelle. -->
+          <ion-button fill="outline" size="small" color="success" @click="contacter(c)">
+            <ion-icon slot="start" :icon="logoWhatsapp" />
+            Contacter Lunelle
+          </ion-button>
         </ion-card-content>
       </ion-card>
 
-      <p class="ion-padding ion-text-center note">Pour modifier ou annuler une commande, contactez Lunelle sur WhatsApp.</p>
+      <p v-if="commandes.length" class="ion-padding ion-text-center note">
+        Pour modifier ou annuler une commande, contactez Lunelle sur WhatsApp.
+      </p>
     </ion-content>
   </ion-page>
 </template>
@@ -37,12 +46,14 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue';
 import {
-  IonBackButton, IonBadge, IonButtons, IonCard, IonCardContent, IonCardHeader, IonCardSubtitle,
-  IonCardTitle, IonContent, IonHeader, IonPage, IonText, IonTitle, IonToolbar,
+  IonBackButton, IonBadge, IonButton, IonButtons, IonCard, IonCardContent, IonCardHeader, IonCardSubtitle,
+  IonCardTitle, IonContent, IonHeader, IonIcon, IonPage, IonText, IonTitle, IonToolbar,
 } from '@ionic/vue';
+import { logoWhatsapp } from 'ionicons/icons';
 import { useAuthStore } from '@/stores/auth';
 import { ecouterMesCommandes } from '@/services/commandes';
-import { formatAr, formatDate } from '@/utils/format';
+import { ouvrirWhatsapp } from '@/utils/lien';
+import { formatAr, formatDate, refCommande } from '@/utils/format';
 import { COULEUR_STATUT, LIBELLE_STATUT, LIBELLE_ZONE, type Commande } from '@/models';
 
 const auth = useAuthStore();
@@ -59,6 +70,13 @@ onMounted(() => {
   );
 });
 onUnmounted(() => arreter?.());
+
+function contacter(c: Commande) {
+  ouvrirWhatsapp(
+    `Bonjour Lunelle, au sujet de ma commande n° ${refCommande(c.id)} `
+    + `(${formatAr(c.totalAPayer)}, ${LIBELLE_STATUT[c.statut].toLowerCase()}) : `,
+  );
+}
 </script>
 
 <style scoped>
