@@ -65,6 +65,7 @@ const resultats = computed(() => {
   );
   if (tri.value === 'prix_asc') return [...liste].sort((a, b) => a.prixVente - b.prixVente);
   if (tri.value === 'prix_desc') return [...liste].sort((a, b) => b.prixVente - a.prixVente);
-  return liste;
+  // 'defaut' = par nom. localeCompare pour que les accents soient bien classés.
+  return [...liste].sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
 });
 </script>
