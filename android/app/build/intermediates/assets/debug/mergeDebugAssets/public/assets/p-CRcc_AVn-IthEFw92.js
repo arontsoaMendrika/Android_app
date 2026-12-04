@@ -1,0 +1,3 @@
+import{ap as m,aq as w,ar as g}from"./index-DNX1yuR4.js";/*!
+ * (C) Ionic http://ionicframework.com - MIT License
+ */const M=(o,p,X,f,v)=>{const s=o.ownerDocument.defaultView;let r=m(o);const l=t=>r?-t.deltaX:t.deltaX;return w({el:o,gestureName:"goback-swipe",gesturePriority:101,threshold:10,canStart:t=>(r=m(o),(e=>{const{startX:n}=e;return r?n>=s.innerWidth-50:n<=50})(t)&&p()),onStart:X,onMove:t=>{const e=l(t);f(e/s.innerWidth)},onEnd:t=>{const e=l(t),n=s.innerWidth,a=e/n,c=(i=>r?-i.velocityX:i.velocityX)(t),d=c>=0&&(c>.2||e>n/2),h=(d?1-a:a)*n;let u=0;if(h>5){const i=h/Math.abs(c);u=Math.min(i,540)}v(d,a<=0?.01:g(0,a,.9999),u)}})};export{M as createSwipeBackGesture};
