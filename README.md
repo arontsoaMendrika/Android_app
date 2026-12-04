@@ -55,14 +55,21 @@ docs/            guide pas à pas
 | Fonctionnalité | État |
 |---|---|
 | Connexion, création de compte, rôles | fourni |
-| Accueil, boutique, fiche produit, panier, favoris | fourni (à tester et peaufiner) |
-| Commande cliente, mes commandes | fourni |
+| Accueil, boutique, fiche produit, panier, favoris | 🅱️ **terminé** (guide phase 5) |
+| Commande cliente, mes commandes | 🅱️ **terminé** (guide phase 6) |
+| Plateforme Android (`android/`) | 🅱️ **ajoutée** (guide tâche 2.3) |
 | Admin : commandes (confirmation, statuts, stock, bénéfice) | fourni |
 | Admin : produits | page de test, **à construire** (guide phase 4) |
 | Admin : dépenses et bilan | **à construire** (guide phase 8) |
 
+Reste à faire côté 🅱️ : les essais **sur un vrai téléphone** (guide tâches 2.2,
+2.4, 6.2) et l'icône de l'application (tâche 9.2), qui demandent le téléphone
+branché en USB et le logo de Lunelle.
+
 ## À personnaliser
-- `src/config/lunelle.ts` : numéro WhatsApp et numéros Mobile Money.
+- ⚠️ `src/config/lunelle.ts` : **numéros d'exemple pour l'instant.** Mettre le
+  vrai numéro WhatsApp et les vrais numéros Mobile Money avant toute
+  démonstration (sinon les clientes écrivent à un inconnu et paient dans le vide).
 - `src/theme/variables.css` : couleurs.
 - `capacitor.config.ts` : nom et identifiant de l'application.
 

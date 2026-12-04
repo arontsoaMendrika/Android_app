@@ -60,7 +60,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import {
   IonBackButton, IonButton, IonButtons, IonContent, IonHeader, IonIcon, IonPage,
@@ -69,7 +69,7 @@ import {
 import { cartOutline, diamondOutline, logoWhatsapp } from 'ionicons/icons';
 import { useProduitsStore } from '@/stores/produits';
 import { usePanierStore } from '@/stores/panier';
-import { WHATSAPP } from '@/config/lunelle';
+import { ouvrirWhatsapp } from '@/utils/lien';
 import { formatAr } from '@/utils/format';
 
 const route = useRoute();
@@ -81,6 +81,22 @@ const produit = computed(() => produits.parId(id.value));
 const photoActive = ref(0);
 const quantite = ref(1);
 
+// Ionic garde les pages en vie : en passant d'un bijou à l'autre, on repart
+// de la premiere photo et d'une quantite de 1.
+watch(id, () => {
+  photoActive.value = 0;
+  quantite.value = 1;
+});
+
+// Si le stock baisse (temps reel) pendant qu'on regarde la fiche,
+// la quantite choisie ne doit jamais le depasser.
+watch(
+  () => produit.value?.stock ?? 0,
+  (stock) => {
+    if (stock > 0 && quantite.value > stock) quantite.value = stock;
+  },
+);
+
 async function ajouter() {
   if (!produit.value) return;
   panier.ajouter(produit.value, quantite.value);
@@ -90,8 +106,9 @@ async function ajouter() {
 
 function whatsapp() {
   if (!produit.value) return;
-  const msg = encodeURIComponent(`Bonjour Lunelle, je suis intéressé(e) par : ${produit.value.nom} (${formatAr(produit.value.prixVente)})`);
-  window.open(`https://wa.me/${WHATSAPP}?text=${msg}`, '_system');
+  ouvrirWhatsapp(
+    `Bonjour Lunelle, je suis intéressé(e) par : ${produit.value.nom} (${formatAr(produit.value.prixVente)})`,
+  );
 }
 </script>
 
