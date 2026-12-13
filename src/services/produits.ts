@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  increment,
   onSnapshot,
   orderBy,
   query,
@@ -35,7 +36,11 @@ export async function ajouterProduit(p: Omit<Produit, 'id' | 'creeLe'>, prixAcha
   return ref.id;
 }
 
-export async function modifierProduit(id: string, changes: Partial<Omit<Produit, 'id'>>, prixAchat?: number) {
+/**
+ * Modifie un produit. `changes` accepte n'importe quels champs, y compris deleteField()
+ * (pour retirer un prix barré). Si `prixAchat` est donné, le document privé "couts" est mis à jour.
+ */
+export async function modifierProduit(id: string, changes: Record<string, any>, prixAchat?: number) {
   await updateDoc(doc(db, 'produits', id), changes);
   if (prixAchat !== undefined) await setDoc(doc(db, 'couts', id), { prixAchat } satisfies Cout);
 }
@@ -48,4 +53,14 @@ export async function supprimerProduit(id: string) {
 export async function lirePrixAchat(id: string): Promise<number> {
   const s = await getDoc(doc(db, 'couts', id));
   return (s.data()?.prixAchat as number | undefined) ?? 0;
+}
+
+/** Ajoute (ou retire, si négatif) des pièces au stock. `increment` évite les erreurs si deux personnes modifient en même temps. */
+export function ajusterStock(id: string, delta: number) {
+  return updateDoc(doc(db, 'produits', id), { stock: increment(delta) });
+}
+
+/** Affiche ou masque un produit dans la boutique des clientes. */
+export function definirActif(id: string, actif: boolean) {
+  return updateDoc(doc(db, 'produits', id), { actif });
 }
