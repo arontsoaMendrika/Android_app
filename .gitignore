@@ -12,3 +12,9 @@ android/local.properties
 # Local env
 .env
 .env.local
+
+node_modules/
+dist/
+.DS_Store
+.env
+android/local.properties
